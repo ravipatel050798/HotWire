@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""
+hotwire — Launch HotWire from anywhere in Terminal.
+
+USAGE:
+    hotwire              → Start HotWire daemon (listens for AI triggers globally)
+    hotwire "prompt"     → One-shot: ask AI and get response copied to clipboard
+"""
+
+import sys
+import os
+
+# Point to the HotWire project directory
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, PROJECT_DIR)
+os.chdir(PROJECT_DIR)
+
+if len(sys.argv) > 1:
+    # One-shot mode: pass prompt to the quick trigger (rc)
+    from rc import main as rc_main
+    rc_main()
+else:
+    # Daemon mode: start the global keystroke listener
+    from hotwire_daemon import main as daemon_main
+    daemon_main()

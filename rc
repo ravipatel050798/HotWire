@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""
+rc — HotWire Quick Trigger
+
+USAGE (works from ANY app):
+    1. Select text in any app
+    2. Press ⌘+C to copy it
+    3. Switch to Terminal (⌘+Tab)
+    4. Type: rc
+    5. Switch back (⌘+Tab) and press ⌘+V to paste the AI response
+
+Or in one shot from Terminal:
+    rc "hey gemini, explain Python decorators"
+"""
+
+import sys
+import os
+import asyncio
+
+# Add project root to path
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, PROJECT_DIR)
+os.chdir(PROJECT_DIR)
+
+import pyperclip
+from config import get_config
+from prompt_parser import parse_prompt
+from intent_classifier import classify_intent
+from ai_router import route_to_ai
+from response_formatter import ResponseFormatter
+from app_detector import AppInfo
+from task_engine.executor import TaskExecutor
+from history import History
+from hotkey_listener import show_notification
+
+
+async def run(prompt_text: str):
+    config = get_config()
+    history = History()
+
+    if not prompt_text.strip():
+        print("📭 No text provided. Either:")
+        print("   1. Copy text first (⌘+C), then run: rc")
+        print("   2. Or pass directly: rc \"hey gemini, your question\"")
+        return
+
+    print(f"📝 Input: {prompt_text[:80]}...")
+
+    # Parse prompt
+    provider_name, clean_prompt = parse_prompt(prompt_text)
+    if not clean_prompt:
+        print("📭 Empty prompt.")
+        return
+
+    print(f"🎯 Provider: {provider_name}")
+
+    # Classify intent
+    intent = classify_intent(clean_prompt)
+
+    if intent.is_local_task:
+        print(f"⚙️ Local task: {intent.action}")
+        show_notification("HotWire", f"⚙️ {intent.action}...")
+        executor = TaskExecutor()
+        result = executor.execute(intent.action, intent.params)
+        print(f"\n{result}")
+        pyperclip.copy(result)
+        show_notification("HotWire", "✅ Done! Result copied to clipboard (⌘+V to paste)")
+        history.add_entry(intent_type="local_task", prompt=clean_prompt, response=result, action=intent.action)
+    else:
+        print(f"🤖 Asking {provider_name}...")
+        show_notification("HotWire", f"🤖 Asking {provider_name}...")
+
+        # Use a generic app info for formatting
+        app_info = AppInfo(name="Terminal", bundle_id="com.apple.Terminal", category="terminal")
+        formatter = ResponseFormatter(app_info)
+        context_hint = "Provide a complete, well-formatted response. If code is requested, give complete working code."
+
+        response = await route_to_ai(provider_name, clean_prompt, context="", system_prompt=context_hint)
+
+        if not response:
+            print("📭 Empty response from AI.")
+            return
+
+        print(f"\n{'='*50}")
+        print(response)
+        print(f"{'='*50}")
+
+        # Copy to clipboard for easy paste
+        pyperclip.copy(response)
+        print(f"\n✅ Response copied to clipboard! Press ⌘+V in any app to paste.")
+        show_notification("HotWire", "✅ Response ready! ⌘+V to paste in any app")
+
+        history.add_entry(intent_type="qa", prompt=clean_prompt, response=response[:500], provider=provider_name)
+
+
+def main():
+    if len(sys.argv) > 1:
+        # Text passed as argument
+        prompt_text = " ".join(sys.argv[1:])
+    else:
+        # Read from clipboard
+        try:
+            prompt_text = pyperclip.paste()
+        except Exception:
+            prompt_text = ""
+
+    asyncio.run(run(prompt_text))
+
+
+if __name__ == "__main__":
+    main()
